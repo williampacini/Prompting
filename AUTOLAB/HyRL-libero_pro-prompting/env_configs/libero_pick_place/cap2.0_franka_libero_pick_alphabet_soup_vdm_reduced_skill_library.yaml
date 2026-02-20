@@ -1,0 +1,110 @@
+# Usage: uv run hyrl/envs/launch.py --config-path env_configs/libero_pick_place/cap2.0_franka_libero_pick_alphabet_soup_vdm_reduced_skill_library.yaml
+
+env:
+  _target_: hyrl.envs.control.franka_panda.franka_libero_pick_alphabet_soup.FrankaLiberoPickAlphabetSoupCodeEnv
+  cfg:
+    _target_: hyrl.envs.control.base_executor.CodeExecEnvConfig
+    low_level: franka_libero_pick_alphabet_soup_low_level
+    privileged: false
+    apis:
+      - FrankaLiberoApiReducedSkillLibrary
+    prompt: |
+      You are controlling a Franka Emika robot with API described below.
+      A Task will be defined by an Input and an Output described in text as
+      follows:
+
+      The Task Input is a textual description of a 3D environment with a planar
+      workspace with given dimensions containing a set of target objects, each
+      specified using a name, shape, or color. The target objects should be
+      assigned with internal names: O1, O2, O3, ...ON.
+
+      The Task input also includes a specified spatial probability distribution
+      for the initial pose of each target object in the scene.  This probability
+      distribution is usually a uniform pdf in SE(3) with given bounds.
+
+      The Task Output is provided as text that describes the desired final state
+      of the target objects in the environment.
+
+      Note that the the initial position and orientation (pose) of each target
+      object will not be known to the robot system and will vary with each
+      Instance of the Task:
+
+      Each *Instance* of a Task is provided as an image of a valid state of the
+      environment with a specific (but initially unknown to the robot) pose for
+      each target object and with additional distractor objects and their poses.
+
+      Note that given each Instance of the Task, the robot must use its
+      perception and motion primitives to perceive and confirm the initial poses
+      of the target objects before beginning to move them to achieve the Task
+      Output.
+
+      ---
+
+      ** Produce code for the robots that will accept *ANY* valid Instance of
+      the Task, and then control the robots to reliably complete and verify
+      completion of the Task: moving all target objects into the desired final
+      poses.
+
+      ===
+
+
+            
+      A quick first start is to get CaP-X to create a Skill that "solves" this
+      Task: (which will be common to many tasks).
+
+      Initialize Object Task.
+
+      Initialize Object Task Input:  The target object O1 is a cylindrical
+      Alphabet Soup Can with pose within a 5cm radius of a location in the workspace among
+      up to 6 distractor objects that may partially occlude or block robot
+      access to O1.
+
+      Initialize Object Task Output: Move O1 into an upright pose in front of
+      the other objects (closer to the agentview camera) such that the label of O1 is clearly visible to the agentview camera
+      and can be confirmed by the robot system.
+
+      In this robot environment, the agentview camera is looking at the robot's workspace from the front. In image space the right is world frame positive Y, up is world frame positive Z, and backward into the camera is world frame positive X.
+      You may write python code comments for reasoning but ONLY write the executable Python code and do not write it in code fences.
+      After this code executes, you will be able to get a new observation of the environment and write new code to complete the task if needed.
+      The functions (APIs) below are already imported to the environment. If you want to use numpy, you need to import it explicitly.
+    
+    multi_turn_prompt: |
+      The following code blocks were just executed:
+      ```python
+      {executed_code}
+      ```
+      The current console stdout is:
+      ```
+      {console_stdout}
+      ```
+      The current console stderr is:
+      ```
+      {console_stderr}
+      ```
+      If there were no errors during compilation or execution, the console stderr will be empty. If there were errors, consider regenerating the code.
+      Please respond with EXACTLY ONE of the following:
+      - The word 'REGENERATE' followed immediately by new Python code in a fenced code block (```python...```) if you want to modify the code.
+      - The word 'FINISH' if the task appears to be complete
+
+api_servers:
+  - _target_: hyrl.serving.launch_pyroki_server.main
+    port: 8116
+    host: 127.0.0.1
+    robot: panda_description
+    target_link: panda_hand
+  
+  - _target_: hyrl.serving.launch_contact_graspnet_server.main
+    port: 8115
+    host: 127.0.0.1
+
+  - _target_: hyrl.serving.launch_sam3_server.main
+    device: cuda
+    port: 8114
+    host: 127.0.0.1
+
+record_video: true
+output_dir: ./outputs/cap2.0_franka_libero_pick_alphabet_soup_vdm_reduced_skill_library
+use_img_differencing: true
+
+trials: 10
+num_workers: 5

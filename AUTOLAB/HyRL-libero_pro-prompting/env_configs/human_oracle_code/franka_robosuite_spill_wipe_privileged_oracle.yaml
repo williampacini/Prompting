@@ -1,0 +1,25 @@
+# Usage: uv run hyrl/envs/launch.py --config-path env_configs/human_oracle_code/franka_robosuite_spill_wipe_privileged_oracle.yaml
+
+env:
+  _target_: hyrl.envs.control.franka_panda.franka_spill_wipe.FrankaSpillWipeCodeEnv
+  cfg:
+    _target_: hyrl.envs.control.base_executor.CodeExecEnvConfig
+    low_level: franka_robosuite_spill_wipe_low_level
+    privileged: true
+    apis:
+      - FrankaControlPrivilegedApiSpongeEndEffector
+    prompt: |
+      You are controlling a Franka Emika robot with API described below.
+      Goal: wipe up the brown spill. 
+      A sponge is already attached to your gripper/end-effector.
+      The table surface height is at z = 0.0m so apply no offset for the wiping target height.
+      It may be useful to use information about the extent of the spill in the x and y directions from the get_object_pose() function.
+      You may write python code comments for reasoning but ONLY write the executable Python code and do not write it in code fences.
+      The functions (APIs) below are already imported to the environment. If you want to use numpy, you need to import it explicitly.
+      
+record_video: true
+output_dir: ./outputs/franka_robosuite_spill_wipe_privileged_oracle
+use_oracle_code: true
+
+trials: 100
+num_workers: 10
