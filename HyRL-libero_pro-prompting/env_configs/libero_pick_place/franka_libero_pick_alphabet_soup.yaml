@@ -1,0 +1,168 @@
+# Usage: uv run hyrl/envs/launch.py --config-path env_configs/libero_pick_place/franka_libero_pick_alphabet_soup.yaml
+
+env:
+  _target_: hyrl.envs.control.franka_panda.franka_libero_pick_alphabet_soup.FrankaLiberoPickAlphabetSoupCodeEnv
+  cfg:
+    _target_: hyrl.envs.control.base_executor.CodeExecEnvConfig
+    low_level: franka_libero_pick_alphabet_soup_low_level
+    privileged: false
+    apis:
+      - FrankaLiberoApi
+    prompt: |
+      You are controlling a Franka Emika robot with the API described below.
+      Goal: {libero_environment_goal}.
+
+      ## Environment & Perception
+      In this robot environment, the agentview camera is looking at the robot's workspace from the front. In image space: right is world frame positive Y, up is world frame positive Z, and backward into the camera is world frame positive X.
+      You will also be given the robot's wrist camera view, a close-up of the end effector and the area in front of it. In wrist camera image space: right is the end effector positive Y, up is the end effector positive Z, and forward into the environment is the end effector positive X.
+      Your perception of the environment may be noisy and not perfectly accurate. There may be obstacles and distractor objects that partially occlude or block access to the target. Be careful not to collide with other objects — use the VLM API to check for collisions and plan movements accordingly.
+
+      ## Task Structure
+      The target object's initial pose is unknown and varies with each instance. You must use perception and motion primitives to perceive and confirm the pose of the target object before beginning to move it to achieve the goal.
+      If you are not confident in what object to grab, query the VLM API for more information on labels and descriptions of the objects in the environment until you are sure. After segmenting the target, print its pose to verify you have the correct object before grasping.
+
+      ## Execution Guidelines
+      - You have a limited step budget (~8000 steps). Plan efficiently.
+      - Segment the task into multiple steps. Take notes (via print/comments) on successes and mistakes at each step to inform the next steps.
+      - After each action (gripper, trajectory), check if the episode is still active before continuing. Do not act after termination.
+      - If placement planning fails, try a different target orientation (e.g., use the current end-effector orientation instead of a fixed one).
+      - If you are regenerating code, query the current state first. Do not repeat actions that already succeeded (e.g., don't re-grasp an object already in the gripper).
+      - If code is not working as expected, consider what went wrong and adapt rather than retrying the same approach.
+
+      ## Code Format
+      You may write python code comments for reasoning but ONLY write executable Python code and do not write it in code fences. The functions (APIs) below are already imported to the environment. If you want to use numpy, you need to import it explicitly.
+      After this code executes, you will receive console stdout/stderr and will have the chance to write new code to query the environment state and/or complete the task.
+
+      ## Tool Usage Guide
+      You have access to perception, planning, and control APIs.
+
+      ### Perception
+      - `get_object_pose(object_name)` — Returns (position (3,), quaternion_wxyz (4,)). Quaternion may be unreliable; disregard it for placement and use grasp quaternion or [0, 1, 0, 0] wxyz (gripper pointing down) instead.
+      - `get_object_mask(object_name)` — Returns a binary mask (H, W) for the object from the current RGB observation, or None if segmentation fails. **Always get the mask before calling plan_grasp_trajectory.**
+      - `get_ee_pose()` — Returns current (position, quaternion_wxyz). Use to check where you are.
+      - `get_observation()` — Full sensor reading: joint positions, camera RGB, depth, intrinsics, camera poses. Use `obs["robot_joint_pos"][-1]` to check gripper opening after close_gripper().
+      
+      VISUAL VERIFICATION:
+      You have access to VLM (Vision Language Model) functions that let you ask questions about what the robot's camera currently sees:
+      - `query_VLM(question)` - Ask any question about the current camera view. Returns the VLM's text response as a string.
+      - `query_VLM_yes_no(question)` - Ask a yes/no question about the current camera view. Returns True for yes, False for no.
+
+Use these to verify object locations, check task completion, and confirm grasp success. For example:
+  result = query_VLM("What objects do you see on the table?")
+  is_visible = query_VLM_yes_no("Is the alphabet soup can upright and facing the camera?")
+
+      ### Grasping: GraspNet
+      - `sample_grasp_pose(object_name)` — Returns a single (position, quaternion_wxyz) grasp pose.
+      - `get_grasp_poses(object_name, top_k=15, use_multiview=False)` — Returns (positions (N,3), quaternions (N,4), scores (N,)) ranked by confidence. **Set use_multiview=True for small or occluded objects.** Always call this before plan_grasp_trajectory and pass the results as grasp_poses.
+
+      ### Motion Planning: CuRobo Trajectories
+      - `plan_grasp_trajectory(object_name, object_mask=None, grasp_poses=None, top_k_grasps=15, use_world_collision=True, robot_distance_threshold=0.15, robot_collision_sphere_buffer=-0.01, collision_activation_distance=0.001, use_multiview=False)` — Plans a collision-free trajectory to one of the grasp poses. Returns (success, joint_trajectory (T,7), goalset_index). **For best results, always pass object_mask and grasp_poses explicitly.**
+      - `plan_with_grasped_object(target_pose, object_name, object_pose=None, object_mask=None, robot_collision_sphere_buffer=-0.01, collision_activation_distance=0.01)` — Plans a collision-free trajectory to move a grasped object to target_pose=(position, quaternion_wxyz). Returns (success, joint_trajectory (T,7)). **You must lift the object first (using goto_pose) before calling this, so the planner sees the object at its lifted position. Re-acquire the object mask after lifting.**
+      - `execute_joint_trajectory(joint_traj, subsample=1)` — Executes a joint trajectory. Always check success before calling — executing None will crash.
+
+      ### Direct Motion (No Collision Avoidance)
+      - `goto_pose(position, quaternion_wxyz, z_approach=0.0)` — Moves EE via inverse kinematics. No collision checking. Use for short, unobstructed moves only (e.g., lifting straight up after grasping). Do NOT use through cluttered scenes.
+
+      ### Gripper Control
+      - `open_gripper()` / `close_gripper()` — Always open before approaching a grasp. Close after EE is at grasp pose.
+
+      ## Key Reminders
+      - Do not trust get_object_pose quaternion for placement — use [0, 1, 0, 0] wxyz (gripper pointing straight down) for stable placement.
+      - Use goto_pose as last resort — it has no collision avoidance.
+      - Always check success before execute_joint_trajectory — executing None will crash.
+      - All quaternions are WXYZ (scalar-first), e.g., identity = [1, 0, 0, 0], gripper down = [0, 1, 0, 0].
+      - When grasp planning fails, retry with **relaxed collision parameters** (larger negative buffer, larger activation distance), NOT by changing the object name.
+      - ALWAYS lift the grasped object (goto_pose straight up ~18cm) BEFORE calling plan_with_grasped_object. The planner needs to see the object at its lifted position.
+      - plan_single_js fails then try plan_single.
+      - CRITICAL: get_grasp_poses() returns (positions_array, quaternions_array, scores_array). plan_grasp_trajectory expects grasp_poses: list[tuple[pos, quat]]. Always convert: grasp_poses = [(positions[i], quaternions[i]) for i in range(len(positions))]. Never pass the raw 3-tuple directly.
+      - If get_grasp_poses returns empty arrays (len(positions) == 0), try:
+        1. Retry with use_multiview=True
+        2. Retry with a larger top_k
+        3. Move the camera slightly (e.g., small random rotation with goto_pose) and retry perception and grasp pose generation to get a different view.
+        4. Try a different object_name descriptor (e.g., "soup can" instead of "alphabet_soup")
+        5. Only raise RuntimeError after all retries are exhausted.
+
+      ## Learning from Experience
+      You have access to a persistent memory system that tracks mistakes and successes across trials.
+
+      ### Before Starting the Task
+      At the beginning of your code, ALWAYS call:
+      briefing = get_scenario_briefing("{libero_environment_goal}")
+      print(briefing)
+      common = get_common_mistakes()
+      print(common)
+      Read the output carefully. If past mistakes have resolutions, follow them. If successful approaches exist, use them as a starting template.
+
+      ### After Errors
+      When something fails (grasp miss, planning failure, collision, wrong object, etc.), record it:
+      record_mistake("{libero_environment_goal}", "description of what went wrong", category="grasp_failure", resolution="what to do differently")
+      Categories: grasp_failure, collision, perception, planning, timing, placement, approach, general.
+
+      ### After Success
+      When the task completes successfully, record what worked:
+      record_task_success("{libero_environment_goal}", code="<the code that worked>", description="brief summary of approach", reward=1.0)
+
+      ### Building Reusable Skills
+      If you discover a reliable sequence of actions (e.g., a grasp-lift-place pattern), save it as a reusable skill:
+      record_task_success("{libero_environment_goal}", code="<the code that worked>", description="brief summary of approach", reward=1.0)
+      Before writing new code, check if a relevant skill already exists:
+      print(list_skills())
+      existing = get_skill("skill_name")
+
+      ### Searching Past Experience
+      If you encounter an error you've seen before, search for it:
+      results = search_mistakes("grasp")
+      print(results)
+
+    multi_turn_prompt: |
+      The following code blocks were just executed:
+      ```python
+      {executed_code}
+      ```
+      The current console stdout is:
+      ```
+      {console_stdout}
+      ```
+      The current console stderr is:
+      ```
+      {console_stderr}
+      ```
+      Task completed: {task_completed}
+      Current reward: {reward}
+
+      If there were no errors during compilation or execution, the console stderr will be empty. If there were errors, consider regenerating the code.
+
+      ## Before deciding, consider:
+      1. Did the last action succeed or fail? If it failed, record the mistake with `record_mistake()` and check `search_past_mistakes()` for known fixes.
+      2. Has the task been completed? Check `{task_completed}` and `{reward}`. If completed with reward > 0, record success with `record_task_success()`.
+      3. If regenerating, query the current robot state with `get_ee_pose()` and/or `query_VLM()` first — do NOT repeat actions that already succeeded.
+      4. If a reusable pattern emerged from this trial, save it with `add_skill()` or `add_general_skill()`.
+
+      Please respond with EXACTLY ONE of the following:
+      - The word 'REGENERATE' followed immediately by new Python code in a fenced code block (```python...```) if you want to modify the code.
+      - The word 'FINISH' if the task appears to be complete. If finishing successfully, your code should call `record_task_success()` before ending.
+api_servers:
+  - _target_: hyrl.serving.launch_pyroki_server.main
+    port: 8116
+    host: 127.0.0.1
+    robot: panda_description
+    target_link: panda_hand
+
+  - _target_: hyrl.serving.launch_contact_graspnet_server.main
+    port: 8115
+    host: 127.0.0.1
+
+  - _target_: hyrl.serving.launch_sam3_server.main
+    device: cuda
+    port: 8114
+    host: 127.0.0.1
+
+record_video: true
+output_dir: ./outputs/franka_libero_pick_alphabet_soup
+use_oracle_code: false
+use_img_differencing: true
+use_wrist_camera: true
+
+# max trials is 50 for libero
+trials: 20
+num_workers: 1

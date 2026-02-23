@@ -1,0 +1,37 @@
+# Usage: uv run hyrl/envs/launch.py --config-path env_configs/r1pro/r1pro_pick_up_radio.yaml
+
+env:
+  _target_: hyrl.envs.control.r1pro.r1pro_pickup_radio.R1ProRadioCodeEnv
+  cfg:
+    _target_: hyrl.envs.control.base_executor.CodeExecEnvConfig
+    # low_level: r1pro_b1k_low_level  
+    low_level: 
+      _target_: hyrl.envs.r1pro_b1k_low_level.R1ProBehaviourLowLevel
+      controller_cfg: r1pro_primitives_radio.yaml
+    privileged: false
+    apis:
+      - R1ProControlApi
+    prompt: |
+      You are controlling a R1Pro robot with API described below.
+      Goal: pick up the red radio on the table. You can use sample_grasp_pose to find a grasp pose for the object. There maybe multiple grasp poses candidates for the object.
+      You may write python code comments for reasoning but ONLY write the executable Python code and do not write it in code fences.
+      The functions (APIs) below are already imported to the environment. If you want to use numpy, you need to import it explicitly.
+      
+api_servers:
+  - _target_: hyrl.serving.launch_sam3_server.main
+    device: cuda
+    port: 8114
+    host: 127.0.0.1
+
+  - _target_: hyrl.serving.launch_contact_graspnet_server.main
+    port: 8115
+    host: 127.0.0.1
+
+    
+record_video: true
+output_dir: ./outputs/pick_up_radio_oracle
+
+trials: 20
+resume_idx: 1
+num_workers: 1
+use_oracle_code: true

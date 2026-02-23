@@ -1,0 +1,29 @@
+[submodule "hyrl/third_party/LIBERO-PRO"]
+	path = hyrl/third_party/LIBERO-PRO
+	url = https://github.com/uynitsuj/LIBERO-PRO.git
+[submodule "hyrl/third_party/verl"]
+	path = hyrl/third_party/verl
+	url = https://github.com/Max-Fu/verl.git
+[submodule "hyrl/third_party/robosuite"]
+	path = hyrl/third_party/robosuite
+	url = https://github.com/uynitsuj/robosuite
+[submodule "hyrl/third_party/contact_graspnet_pytorch"]
+	path = hyrl/third_party/contact_graspnet_pytorch
+	url = https://github.com/uynitsuj/contact_graspnet_pytorch
+[submodule "hyrl/third_party/libero_dependencies/robosuite"]
+	path = hyrl/third_party/libero_dependencies/robosuite
+	url = https://github.com/Max-Fu/robosuite
+	branch = maxf/egl_context
+[submodule "hyrl/third_party/sam3"]
+	path = hyrl/third_party/sam3
+	url = https://github.com/Max-Fu/sam3.git
+	branch = main
+[submodule "hyrl/third_party/BEHAVIOR-1K"]
+	path = hyrl/third_party/b1k/BEHAVIOR-1K
+	url = git@github.com:qingh097/b1k.git
+[submodule "hyrl/third_party/b1k"]
+	path = hyrl/third_party/b1k
+	url = git@github.com:qingh097/b1k.git
+[submodule "hyrl/third_party/curobo"]
+	path = hyrl/third_party/curobo
+	url = https://github.com/NVlabs/curobo.git
